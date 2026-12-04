@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Online Saklambaç</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #090d16;
+      color: #f8fafc;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100dvh;
+    }
+
+    /* Giriş / Lobi Ekranı */
+    #lobby {
+      background: #1e293b;
+      padding: 24px;
+      border-radius: 16px;
+      width: 92%;
+      max-width: 400px;
+      text-align: center;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.6);
+      border: 1px solid #334155;
+      z-index: 20;
+    }
+    h1 { margin: 0 0 8px; font-size: 26px; color: #38bdf8; }
+    p.sub { margin: 0 0 18px; font-size: 13px; color: #94a3b8; }
+    input {
+      width: 100%;
+      padding: 12px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 16px;
+      text-align: center;
+    }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .row input { margin-bottom: 0; text-transform: uppercase; font-weight: bold; letter-spacing: 2px; }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn-create { background: #22c55e; color: #052e16; margin-bottom: 14px; }
+    .btn-create:hover { background: #16a34a; }
+    .btn-join { background: #38bdf8; color: #082f49; width: 45%; }
+    .btn-start { background: #f59e0b; color: #451a03; margin-top: 12px; display: none; }
+    #roomInfo {
+      margin-top: 12px;
+      padding: 10px;
+      background: #0f172a;
+      border-radius: 8px;
+      font-size: 14px;
+      display: none;
+    }
+    #playerList {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #cbd5e1;
+      text-align: left;
+    }
+
+    /* Oyun Alanı */
+    #gameContainer {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      display: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #111827;
+    }
+
+    /* Üst Bilgi Çubuğu */
+    #hud {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #334155;
+      padding: 8px 18px;
+      border-radius: 999px;
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      font-size: 14px;
+      font-weight: bold;
+      z-index: 10;
+      white-space: nowrap;
+    }
+    .badge-seeker { color: #f87171; }
+    .badge-hider { color: #38bdf8; }
+
+    /* Mobil / Tablet Sanal Joystick */
+    #joystickZone {
+      position: absolute;
+      bottom: 28px;
+      left: 28px;
+      width: 120px;
+      height: 120px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-radius: 50%;
+      z-index: 15;
+      touch-action: none;
+    }
+    #joystickKnob {
+      position: absolute;
+      top: 35px;
+      left: 35px;
+      width: 50px;
+      height: 50px;
+      background: rgba(56, 189, 248, 0.7);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    /* Yeni Tur Butonu (Host için) */
+    #newRoundBtn {
+      position: absolute;
+      bottom: 28px;
+      right: 28px;
+      width: auto;
+      padding: 12px 18px;
+      background: #f59e0b;
+      color: #451a03;
+      z-index: 15;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LOBİ EKRANI -->
+  <div id="lobby">
+    <h1>🕵️ Online Saklambaç</h1>
+    <p class="sub">Telefon, tablet ve bilgisayardan arkadaşlarınla oyna!</p>
+
+    <input type="text" id="nameInput" placeholder="Takma Adın (örn: Mert)" maxlength="12" />
+    <button class="btn-create" id="createBtn">Yeni Oda Kur</button>
+
+    <div class="row">
+      <input type="text" id="codeInput" placeholder="ODA KODU" maxlength="5" />
+      <button class="btn-join" id="joinBtn">Katıl</button>
+    </div>
+
+    <div id="roomInfo"></div>
+    <div id="playerList"></div>
+    <button class="btn-start" id="startBtn">Oyunu Başlat</button>
+  </div>
+
+  <!-- OYUN EKRANI -->
+  <div id="gameContainer">
+    <div id="hud">
+      <span id="roleText">Rol: -</span>
+      <span id="timerText">Süre: 90s</span>
+      <span id="aliveText">Kalan: -</span>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+    <div id="joystickZone"><div id="joystickKnob"></div></div>
+    <button id="newRoundBtn">Yeni El Başlat</button>
+  </div>
+
+  <script>
+    // --- HARİTA AYARLARI (1600 x 1200) ---
+    const MAP_W = 1600;
+    const MAP_H = 1200;
+
+    // Duvarlar ve saklanma engelleri
+    const walls = [
+      // Dış sınırlar
+      { x: 0, y: 0, w: MAP_W, h: 30 },
+      { x: 0, y: MAP_H - 30, w: MAP_W, h: 30 },
+      { x: 0, y: 0, w: 30, h: MAP_H },
+      { x: MAP_W - 30, y: 0, w: 30, h: MAP_H },
+
+      // Odalar ve Labirent Duvarları
+      { x: 220, y: 180, w: 260, h: 35 },
+      { x: 220, y: 180, w: 35, h: 240 },
+      { x: 220, y: 540, w: 220, h: 35 },
+
+      { x: 650, y: 120, w: 35, h: 280 },
+      { x: 650, y: 400, w: 240, h: 35 },
+
+      { x: 1080, y: 200, w: 300, h: 35 },
+      { x: 1345, y: 200, w: 35, h: 280 },
+
+      { x: 180, y: 780, w: 320, h: 35 },
+      { x: 465, y: 780, w: 35, h: 240 },
+
+      { x: 720, y: 640, w: 220, h: 220 }, // Orta büyük blok
+
+      { x: 1120, y: 620, w: 35, h: 320 },
+      { x: 1120, y: 905, w: 280, h: 35 },
+
+      // Küçük kutular (saklanma noktaları)
+      { x: 540, y: 260, w: 60, h: 60 },
+      { x: 960, y: 500, w: 70, h: 70 },
+      { x: 320, y: 960, w: 70, h: 70 },
+      { x: 1240, y: 420, w: 65, h: 65 },
+      { x: 820, y: 1020, w: 80, h: 60 }
+    ];
+
+    // --- DURUM DEĞİŞKENLERİ ---
+    let peer = null;
+    let isHost = false;
+    let myId = "";
+    let myName = "Oyuncu";
+    let connections = {}; // Host tüm bağlantıları tutar; Client sadece Host'a bağlanır
+
+    let players = {};
+    let gameState = {
+      phase: "lobby", // lobby, hiding, seeking, ended
+      timeLeft: 90,
+      winnerText: ""
+    };
+
+    // UI Elemanları
+    const lobbyEl = document.getElementById("lobby");
+    const gameContainer = document.getElementById("gameContainer");
+    const roomInfo = document.getElementById("roomInfo");
+    const playerListEl = document.getElementById("playerList");
+    const startBtn = document.getElementById("startBtn");
+    const newRoundBtn = document.getElementById("newRoundBtn");
+
+    const roleText = document.getElementById("roleText");
+    const timerText = document.getElementById("timerText");
+    const aliveText = document.getElementById("aliveText");
+
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    // --- BAĞLANTI / PEERJS YÖNETİMİ ---
+    function getName() {
+      const val = document.getElementById("nameInput").value.trim();
+      return val || "Oyuncu-" + Math.floor(10 + Math.random() * 89);
+    }
+
+    function updateLobbyUI() {
+      const list = Object.values(players);
+      playerListEl.innerHTML = `<strong>Odadaki Oyuncular (${list.length}):</strong><br>` +
+        list.map(p => `• ${p.name} ${p.id === myId ? "(Sen)" : ""}`).join("<br>");
+
+      if (isHost && list.length >= 2 && gameState.phase === "lobby") {
+        startBtn.style.display = "block";
+      } else if (isHost && gameState.phase === "lobby") {
+        startBtn.style.display = "block"; // Tek başına test edebilmen için açık bırakıldı
+        startBtn.textContent = list.length < 2 ? "Tek Başına Test Et / Başlat" : "Oyunu Başlat";
+      }
+    }
+
+    // ODA KUR (HOST)
+    document.getElementById("createBtn").onclick = () => {
+      myName = getName();
+      isHost = true;
+      const code = Math.random().toString(36).substring(2, 6).toUpperCase();
+
+      peer = new Peer("saklambac-" + code);
+      peer.on("open", (id) => {
+        myId = id;
+        players[myId] = { id: myId, name: myName, x: 120, y: 120, role: "hider", caught: false };
+        roomInfo.style.display = "block";
+        roomInfo.innerHTML = `Oda Kodu: <strong style="color:#4ade80;font-size:20px;letter-spacing:2px;">${code}</strong><br><span style="font-size:12px;color:#94a3b8;">Bu kodu arkadaşlarınla paylaş</span>`;
+        updateLobbyUI();
+      });
+
+      peer.on("connection", (conn) => {
+        connections[conn.peer] = conn;
+        conn.on("data", (data) => handleHostData(conn.peer, data));
+        conn.on("close", () => {
+          delete connections[conn.peer];
+          delete players[conn.peer];
+          broadcastState();
+          updateLobbyUI();
+        });
+      });
+    };
+
+    // ODAYA KATIL (CLIENT)
+    document.getElementById("joinBtn").onclick = () => {
+      const code = document.getElementById("codeInput").value.trim().toUpperCase();
+      if (!code) return alert("Lütfen oda kodunu gir!");
+      myName = getName();
+      isHost = false;
+
+      peer = new Peer();
+      peer.on("open", (id) => {
+        myId = id;
+        const conn = peer.connect("saklambac-" + code);
+        connections["host"] = conn;
+
+        conn.on("open", () => {
+          roomInfo.style.display = "block";
+          roomInfo.textContent = "Odaya bağlanıldı! Kurucunun başlatması bekleniyor...";
+          conn.send({ type: "join", name: myName });
+        });
+
+        conn.on("data", (data) => {
+          if (data.type === "state") {
+            players = data.players;
+            gameState = data.gameState;
+            updateLobbyUI();
+            if (gameState.phase !== "lobby") {
+              lobbyEl.style.display = "none";
+              gameContainer.style.display = "block";
+            }
+          }
+        });
+      });
+    };
+
+    // Host gelen verileri işler
+    function handleHostData(senderId, data) {
+      if (data.type === "join") {
+        players[senderId] = {
+          id: senderId,
+          name: data.name,
+          x: 120 + Math.random() * 150,
+          y: 120 + Math.random() * 150,
+          role: "hider",
+          caught: false
+        };
+        updateLobbyUI();
+        broadcastState();
+      } else if (data.type === "move" && players[senderId]) {
+        players[senderId].x = data.x;
+        players[senderId].y = data.y;
+      }
+    }
+
+    function broadcastState() {
+      if (!isHost) return;
+      const payload = { type: "state", players, gameState };
+      Object.values(connections).forEach(c => {
+        if (c.open) c.send(payload);
+      });
+    }
+
+    // --- OYUN BAŞLATMA VE TUR MANTIĞI (HOST) ---
+    function startRound() {
+      if (!isHost) return;
+      const ids = Object.keys(players);
+      const seekerIndex = Math.floor(Math.random() * ids.length);
+
+      ids.forEach((id, idx) => {
+        const isSeeker = idx === seekerIndex;
+        players[id].role = isSeeker ? "seeker" : "hider";
+        players[id].caught = false;
+        // Başlangıç konumları
+        if (isSeeker) {
+          players[id].x = 800;
+          players[id].y = 530;
+        } else {
+          const spots = [
+            { x: 100, y: 100 }, { x: 1480, y: 100 },
+            { x: 100, y: 1080 }, { x: 1480, y: 1080 },
+            { x: 560, y: 120 }, { x: 1050, y: 1050 }
+          ];
+          const sp = spots[idx % spots.length];
+          players[id].x = sp.x;
+          players[id].y = sp.y;
+        }
+      });
+
+      gameState.phase = "hiding";
+      gameState.timeLeft = 15; // 15 saniye saklanma süresi
+      gameState.winnerText = "";
+
+      lobbyEl.style.display = "none";
+      gameContainer.style.display = "block";
+      newRoundBtn.style.display = "none";
+      broadcastState();
+    }
+
+    startBtn.onclick = startRound;
+    newRoundBtn.onclick = startRound;
+
+    // Host 1 saniyelik zamanlayıcı
+    setInterval(() => {
+      if (!isHost || gameState.phase === "lobby" || gameState.phase === "ended") return;
+
+      gameState.timeLeft--;
+
+      if (gameState.phase === "hiding" && gameState.timeLeft <= 0) {
+        gameState.phase = "seeking";
+        gameState.timeLeft = 75; // 75 saniye arama süresi
+      } else if (gameState.phase === "seeking") {
+        const hiders = Object.values(players).filter(p => p.role === "hider");
+        const aliveHiders = hiders.filter(p => !p.caught);
+
+        if (hiders.length > 0 && aliveHiders.length === 0) {
+          gameState.phase = "ended";
+          gameState.winnerText = "EBE KAZANDI! Herkes yakalandı!";
+          newRoundBtn.style.display = "block";
+        } else if (gameState.timeLeft <= 0) {
+          gameState.phase = "ended";
+          gameState.winnerText = "SAKLANANLAR KAZANDI! Süre doldu!";
+          newRoundBtn.style.display = "block";
+        }
+      }
+      broadcastState();
+    }, 1000);
+
+    // --- KONTROLLER (KLAVYE + DOKUNMATİK JOYSTICK) ---
+    const keys = {};
+    window.addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
+    window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+    let joyVec = { x: 0, y: 0 };
+    const joyZone = document.getElementById("joystickZone");
+    const joyKnob = document.getElementById("joystickKnob");
+
+    function handleJoystick(e) {
+      e.preventDefault();
+      const touch = e.touches ? e.touches[0] : e;
+      const rect = joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = touch.clientX - cx;
+      let dy = touch.clientY - cy;
+      const maxDist = 40;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxDist) {
+        dx = (dx / dist) * maxDist;
+        dy = (dy / dist) * maxDist;
+      }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      joyVec.x = dx / maxDist;
+      joyVec.y = dy / maxDist;
+    }
+
+    function resetJoystick() {
+      joyKnob.style.transform = `translate(0px, 0px)`;
+      joyVec = { x: 0, y: 0 };
+    }
+
+    joyZone.addEventListener("touchstart", handleJoystick, { passive: false });
+    joyZone.addEventListener("touchmove", handleJoystick, { passive: false });
+    joyZone.addEventListener("touchend", resetJoystick);
+
+    // --- FİZİK VE ÇARPIŞMA ---
+    function circleRectCollide(cx, cy, r, rect) {
+      const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+      const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+      const dx = cx - closestX;
+      const dy = cy - closestY;
+      return (dx * dx + dy * dy) < (r * r);
+    }
+
+    function movePlayer(p, vx, vy) {
+      const r = 18;
+      // X ekseni hareketi
+      let nextX = p.x + vx;
+      let hitX = walls.some(w => circleRectCollide(nextX, p.y, r, w));
+      if (!hitX) p.x = nextX;
+
+      // Y ekseni hareketi
+      let nextY = p.y + vy;
+      let hitY = walls.some(w => circleRectCollide(p.x, nextY, r, w));
+      if (!hitY) p.y = nextY;
+    }
+
+    // --- ANA OYUN DÖNGÜSÜ ---
+    let netTick = 0;
+    function gameLoop() {
+      const me = players[myId];
+      if (me && gameState.phase !== "lobby") {
+        // Saklanma fazında Ebe hareket edemez
+        const canMove = !(me.role === "seeker" && gameState.phase === "hiding") && gameState.phase !== "ended";
+
+        if (canMove) {
+          let vx = joyVec.x;
+          let vy = joyVec.y;
+          if (keys["w"] || keys["arrowup"]) vy -= 1;
+          if (keys["s"] || keys["arrowdown"]) vy += 1;
+          if (keys["a"] || keys["arrowleft"]) vx -= 1;
+          if (keys["d"] || keys["arrowright"]) vx += 1;
+
+          const len = Math.hypot(vx, vy);
+          if (len > 0) {
+            const speed = me.role === "seeker" ? 4.4 : 4.0; // Ebe biraz daha hızlı
+            movePlayer(me, (vx / len) * speed, (vy / len) * speed);
+          }
+        }
+
+        // Host yakalama kontrolü
+        if (isHost && gameState.phase === "seeking") {
+          const seeker = Object.values(players).find(p => p.role === "seeker");
+          if (seeker) {
+            Object.values(players).forEach(p => {
+              if (p.role === "hider" && !p.caught) {
+                const dist = Math.hypot(seeker.x - p.x, seeker.y - p.y);
+                if (dist < 38) {
+                  p.caught = true;
+                }
+              }
+            });
+          }
+        }
+
+        // Ağ senkronizasyonu (Saniyede ~30 kez)
+        netTick++;
+        if (netTick % 2 === 0) {
+          if (isHost) {
+            broadcastState();
+          } else if (connections["host"] && connections["host"].open) {
+            connections["host"].send({ type: "move", x: me.x, y: me.y });
+          }
+        }
+
+        updateHUD(me);
+        render(me);
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function updateHUD(me) {
+      if (me.role === "seeker") {
+        roleText.innerHTML = `<span class="badge-seeker">🔴 EBE SENSİN</span>`;
+      } else {
+        roleText.innerHTML = me.caught
+          ? `<span style="color:#94a3b8;">👻 YAKALANDIN</span>`
+          : `<span class="badge-hider">🔵 SAKLAN</span>`;
+      }
+
+      if (gameState.phase === "hiding") {
+        timerText.textContent = `Saklanma: ${gameState.timeLeft}s`;
+      } else if (gameState.phase === "seeking") {
+        timerText.textContent = `Süre: ${gameState.timeLeft}s`;
+      } else {
+        timerText.textContent = "Oyun Bitti";
+      }
+
+      const alive = Object.values(players).filter(p => p.role === "hider" && !p.caught).length;
+      aliveText.textContent = `Kalan: ${alive}`;
+    }
+
+    function render(me) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Kamera oyuncuyu ortalar
+      const camX = canvas.width / 2 - me.x;
+      const camY = canvas.height / 2 - me.y;
+
+      ctx.save();
+      ctx.translate(camX, camY);
+
+      // Zemin ızgarası
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(0, 0, MAP_W, MAP_H);
+      ctx.strokeStyle = "#283548";
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= MAP_W; x += 80) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, MAP_H); ctx.stroke();
+      }
+      for (let y = 0; y <= MAP_H; y += 80) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(MAP_W, y); ctx.stroke();
+      }
+
+      // Duvarlar
+      ctx.fillStyle = "#475569";
+      walls.forEach(w => {
+        ctx.fillRect(w.x, w.y, w.w, w.h);
+        ctx.strokeStyle = "#64748b";
+        ctx.strokeRect(w.x, w.y, w.w, w.h);
+      });
+
+      // Oyuncular
+      Object.values(players).forEach(p => {
+        const dist = Math.hypot(p.x - me.x, p.y - me.y);
+        // Oyun bitmediyse ve yakalanmadıysan uzaktaki oyuncuları göremezsin
+        const visionRadius = me.role === "seeker" ? 260 : 300;
+        if (gameState.phase !== "ended" && !me.caught && p.id !== me.id && dist > visionRadius) {
+          return;
+        }
+
+        ctx.globalAlpha = p.caught ? 0.4 : 1.0;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 18, 0, Math.PI * 2);
+        ctx.fillStyle = p.role === "seeker" ? "#ef4444" : "#38bdf8";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+
+        // İsim etiketi
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 13px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(p.name, p.x, p.y - 25);
+        ctx.globalAlpha = 1.0;
+      });
+
+      ctx.restore();
+
+      // --- KARANLIK / GÖRÜŞ ALANI EFEKTİ (FOG OF WAR) ---
+      if (gameState.phase !== "ended" && !me.caught) {
+        const radius = me.role === "seeker" ? 250 : 290;
+        const grad = ctx.createRadialGradient(
+          canvas.width / 2, canvas.height / 2, radius * 0.45,
+          canvas.width / 2, canvas.height / 2, radius
+        );
+        grad.addColorStop(0, "rgba(9, 13, 22, 0)");
+        grad.addColorStop(1, "rgba(9, 13, 22, 0.96)");
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // Ebe saklanma süresindeyken ekranı kararır
+      if (me.role === "seeker" && gameState.phase === "hiding") {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.94)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f87171";
+        ctx.font = "bold 28px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("GÖZLERİN KAPALI!", canvas.width / 2, canvas.height / 2 - 15);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "18px Arial";
+        ctx.fillText(`Herkes saklanıyor... ${gameState.timeLeft}s`, canvas.width / 2, canvas.height / 2 + 20);
+      }
+
+      // Oyun Sonu Ekranı
+      if (gameState.phase === "ended") {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#4ade80";
+        ctx.font = "bold 26px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(gameState.winnerText, canvas.width / 2, canvas.height / 2);
+      }
+    }
+
+    gameLoop();
+  </script>
+</body>
+</html>
